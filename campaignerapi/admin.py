@@ -17,7 +17,10 @@ from django.views.decorators.csrf import csrf_exempt
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.reverse import reverse
 
-from campaignerapi.models import Messages
+from campaignerapi.models import (
+    Messages,
+    SendLog,
+)
 
 
 class AdminSite(admin.AdminSite):
@@ -31,6 +34,29 @@ admin.autodiscover()
 logger = logging.getLogger(__name__)
 
 
+class SendLogInline(admin.TabularInline):
+    model = SendLog
+    extra = 0
+    can_delete = False
+    fields = ("attempted_at", "recipient", "subject", "succeeded", "error")
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(Messages)
 class MessagesAdmin(admin.ModelAdmin):
-    list_display = ("id", "subject", "body", "user", "sending_datetime")
+    list_display = (
+        "id", "subject", "recipient", "user", "is_active", "send_count",
+        "max_sends", "next_send_at",
+    )
+    list_filter = ("is_active",)
+    inlines = (SendLogInline,)
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = ("send_count", "next_send_at")
+        if obj and obj.send_count:
+            # A past first-send date would otherwise fail validation on edit
+            fields += ("sending_datetime",)
+        return fields

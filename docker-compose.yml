@@ -13,6 +13,8 @@ services:
       - rabbitmq
     env_file:
       - .env
+    environment:
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-amqp://rabbitmq}
   db:
     image: postgres:9.6-alpine
     ports:
@@ -32,6 +34,8 @@ services:
     command: celery -A campaignerapi beat -l DEBUG
     env_file:
       - .env
+    environment:
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-amqp://rabbitmq}
   celery_worker:
     build:
       context: .
@@ -41,6 +45,8 @@ services:
     command: celery -A campaignerapi worker -l DEBUG
     env_file:
       - .env
+    environment:
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-amqp://rabbitmq}
   rabbitmq:
     image: rabbitmq:3.8-management
 volumes:

@@ -182,6 +182,15 @@ STATIC_URL = "/static/"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Follow-ups are sent after a random delay in this range (default 1 to 3 days)
+FOLLOW_UP_MIN_DELAY_SECONDS = config(
+    "FOLLOW_UP_MIN_DELAY_SECONDS", default=24 * 60 * 60, cast=int
+)
+FOLLOW_UP_MAX_DELAY_SECONDS = config(
+    "FOLLOW_UP_MAX_DELAY_SECONDS", default=3 * 24 * 60 * 60, cast=int
+)
+SEND_RETRY_DELAY_SECONDS = config("SEND_RETRY_DELAY_SECONDS", default=300, cast=int)
+
 CELERY_BEAT_SCHEDULE = {
     "send-email-every-30-seconds": {
         "task": "campaignerapi.tasks.task_email.send_email_task",
@@ -193,7 +202,7 @@ CELERY_BEAT_SCHEDULE = {
 }
 
 
-CELERY_BROKER_URL = "amqp://localhost"
+CELERY_BROKER_URL = config("CELERY_BROKER_URL", default="amqp://localhost")
 
 CORS_ALLOW_HEADERS = (
     "x-requested-with",

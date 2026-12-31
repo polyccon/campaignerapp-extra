@@ -3,7 +3,7 @@ from datetime import (
     timedelta,
 )
 
-from rest_framework.exceptions import ValidationError
+from django.core.exceptions import ValidationError
 
 
 def date_is_present_or_future(value):

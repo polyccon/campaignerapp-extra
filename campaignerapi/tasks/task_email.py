@@ -5,13 +5,12 @@ import os
 import logging
 import pytz
 import datetime as dt
-import random
-from datetime import date
 
 from celery import shared_task
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
+from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.timezone import now
@@ -63,16 +62,59 @@ def render_email_template(template_path, body):
 
 @app.task
 def send_email_task():
+    """Send every active message that is due, including any missed earlier"""
     from campaignerapi.models import Messages
 
-    current_datetime = now()  # for non timezone-aware dates datetime.now()
-    current_date = current_datetime.date()
-    current_hour = current_datetime.hour
-    messages = Messages.objects.filter(
-        sending_datetime__date=current_date,
-        sending_datetime__hour=current_hour
+    due_ids = list(
+        Messages.objects.filter(is_active=True, next_send_at__lte=now())
+        .exclude(recipient="")
+        .values_list("id", flat=True)
     )
-    for message in messages:
-        email_html_content = render_email_template("email.html", message.body)
-        destination_email = os.getenv("DEFAULT_TO_EMAIL")
-        send_email(message.subject, destination_email, email_html_content)
+    for message_id in due_ids:
+        _send_if_due(message_id)
+
+
+def _send_if_due(message_id):
+    from campaignerapi.models import (
+        Messages,
+        SendLog,
+    )
+
+    with transaction.atomic():
+        # Row lock stops overlapping task runs from sending the same email twice
+        message = (
+            Messages.objects.select_for_update(skip_locked=True)
+            .filter(id=message_id, is_active=True, next_send_at__lte=now())
+            .first()
+        )
+        if message is None:
+            return
+
+        error = ""
+        try:
+            email_html_content = render_email_template("email.html", message.body)
+            send_email(message.subject, message.recipient, email_html_content)
+        except Exception as exc:
+            LOGGER.exception("Email failed for message %s", message.id)
+            error = str(exc)
+            message.next_send_at = now() + dt.timedelta(
+                seconds=settings.SEND_RETRY_DELAY_SECONDS
+            )
+        else:
+            message.send_count += 1
+            if message.send_count >= message.max_sends:
+                message.is_active = False
+                message.next_send_at = None
+            else:
+                message.next_send_at = message.random_follow_up_datetime()
+
+        message.save(
+            update_fields=["send_count", "is_active", "next_send_at", "updated_at"]
+        )
+        SendLog.objects.create(
+            message=message,
+            recipient=message.recipient,
+            subject=message.subject or "",
+            succeeded=not error,
+            error=error,
+        )
